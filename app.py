@@ -1,9 +1,4 @@
-"""ParkNagpur: a Streamlit prototype for community parking discovery.
 
-This prototype uses SQLite for local development. It is not a production
-access-control system: add verified authentication before exposing admin or
-personal information to the public.
-"""
 
 from __future__ import annotations
 
