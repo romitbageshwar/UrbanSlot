@@ -1125,6 +1125,43 @@ def main() -> None:
     )
     st.caption("Nagpur city prototype · Built with Streamlit, SQLite and OpenStreetMap")
 
+    # A dedicated application page is opened through the small fixed corner link.
+    # Query parameters keep this compatible with a simple single-file Streamlit app.
+    current_page = st.query_params.get("page", "home")
+    if current_page == "apply":
+        st.markdown("<div id='application-page'></div>", unsafe_allow_html=True)
+        if st.button("← Back to UrbanSlot", key="back_from_application"):
+            st.query_params.clear()
+            st.rerun()
+        st.markdown("## Public Auto-Parking Lane Application")
+        st.caption("Submit a lane for a 7-day manual observation process and NMC review. No AI or GPS is used.")
+        render_public_auto_lane_application()
+        st.divider()
+        st.caption("After completing seven consecutive daily confirmations, the application becomes ready for NMC review. NMC makes the final decision after physical verification.")
+        return
+
+    # Small floating corner shortcut; the form itself lives on its own page.
+    st.markdown(
+        """<style>
+        .urbanslot-float-apply {
+          position: fixed; right: 22px; bottom: 24px; z-index: 99999;
+          display: inline-flex; align-items: center; gap: 8px;
+          padding: 11px 16px; border-radius: 999px;
+          color: #fff !important; text-decoration: none !important;
+          font-weight: 700; font-size: 13px;
+          background: linear-gradient(120deg,#176b87,#21a179);
+          box-shadow: 0 7px 22px rgba(16,35,63,.25);
+          border: 1px solid rgba(255,255,255,.35);
+        }
+        .urbanslot-float-apply:hover {transform: translateY(-2px); filter: brightness(1.06);}
+        @media (max-width: 640px) {
+          .urbanslot-float-apply {right: 12px; bottom: 14px; padding: 10px 13px;}
+        }
+        </style>
+        <a class="urbanslot-float-apply" href="?page=apply" target="_self" aria-label="Apply for an auto-parking lane">＋ Apply for Auto Parking</a>""",
+        unsafe_allow_html=True,
+    )
+
     with st.sidebar:
         st.header("🚦 UrbanSlot menu")
         selected_role = st.radio(
@@ -1133,9 +1170,6 @@ def main() -> None:
         )
         st.divider()
         st.caption("Prototype · Nagpur, Maharashtra")
-
-    render_public_auto_lane_application()
-    st.divider()
 
     if selected_role == "Driver":
         render_driver_page()
