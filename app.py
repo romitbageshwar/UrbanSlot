@@ -1094,26 +1094,98 @@ def main() -> None:
     st.markdown(
         """
         <style>
-        .stApp {background: linear-gradient(180deg, #f4f8ff 0%, #f8fafc 42%, #ffffff 100%);}
-        [data-testid="stHeader"] {background: rgba(255,255,255,0.72);}
-        [data-testid="stSidebar"] {background: linear-gradient(180deg,#10233f,#183d5d); }
-        [data-testid="stSidebar"] * {color: #f4f8ff !important;}
+        :root {
+          --canvas: #F6F7F8;
+          --surface: #FFFFFF;
+          --line: #E2E6EA;
+          --ink: #0F172A;
+          --muted: #64748B;
+          --civic: #0F5257;
+          --civic-hover: #0B3F43;
+          --civic-soft: #EBF3F3;
+          --nagpur: #C2610C;
+          --approved: #15803D;
+        }
+        .stApp {background: var(--canvas); color: var(--ink);}
+        [data-testid="stHeader"] {background: rgba(246,247,248,.88);}
+        [data-testid="stSidebar"] {
+          background: #FFFFFF;
+          border-right: 1px solid var(--line);
+        }
+        [data-testid="stSidebar"] * {color: var(--ink);}
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+          color: var(--muted);
+        }
+        .block-container {padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1440px;}
         .hero {
-          padding: 1.5rem 1.7rem; border-radius: 22px; color: white;
-          background: linear-gradient(120deg,#10233f 0%,#176b87 55%,#21a179 100%);
-          box-shadow: 0 12px 32px rgba(16,35,63,.16); margin-bottom: 1.1rem;
+          padding: 1.55rem 1.8rem; border-radius: 18px; color: white;
+          background: linear-gradient(115deg,#0F5257 0%,#176B70 58%,#2B7A70 100%);
+          box-shadow: 0 8px 24px rgba(15,82,87,.12); margin-bottom: 1.1rem;
+          border: 1px solid rgba(255,255,255,.15);
         }
-        .hero h1 {font-size:2.45rem; margin:0; color:white;}
-        .hero p {font-size:1.02rem; margin:.45rem 0 0; color:#e4f4f7;}
-        div[data-testid="stMetric"] {
-          background:white; padding:14px 16px; border:1px solid #e5edf5;
-          border-radius:16px; box-shadow:0 4px 14px rgba(20,45,75,.05);
+        .hero h1 {font-size:2.15rem; margin:0; color:white; letter-spacing:-.045em; font-weight:800;}
+        .hero p {font-size:.96rem; margin:.4rem 0 0; color:#E5F3F1;}
+        h1,h2,h3,h4 {color:var(--ink); letter-spacing:-.025em;}
+        h2 {font-size:1.55rem;}
+        h3 {font-size:1.18rem;}
+        p, label, .stCaption {color:var(--ink);}
+        [data-testid="stMetric"] {
+          background:var(--surface); padding:15px 16px; border:1px solid var(--line);
+          border-radius:13px; box-shadow:0 2px 8px rgba(15,23,42,.035);
         }
-        div.stButton > button[kind="primary"], div.stFormSubmitButton > button {
-          border-radius:12px; font-weight:650; min-height:2.7rem;
+        [data-testid="stMetricLabel"] {color:var(--muted);}
+        [data-testid="stMetricValue"] {color:var(--ink); font-weight:750;}
+        [data-testid="stVerticalBlockBorderWrapper"] {
+          border-color:var(--line) !important; border-radius:13px !important;
+          background:rgba(255,255,255,.82);
         }
-        div[data-testid="stExpander"] {border-radius:14px; border:1px solid #e5edf5;}
-        h2, h3 {color:#153653;}
+        div.stButton > button, div.stFormSubmitButton > button {
+          border-radius:9px; font-weight:650; min-height:2.55rem;
+          border:1px solid #D5DEE2; transition:all .16s ease;
+        }
+        div.stButton > button[kind="primary"], div.stFormSubmitButton > button[kind="primary"] {
+          background:var(--civic); color:#FFFFFF; border-color:var(--civic);
+        }
+        div.stButton > button[kind="primary"]:hover, div.stFormSubmitButton > button[kind="primary"]:hover {
+          background:var(--civic-hover); border-color:var(--civic-hover); color:#FFFFFF;
+          transform:translateY(-1px);
+        }
+        div.stButton > button:hover {border-color:var(--civic); color:var(--civic);}
+        [data-testid="stTextInput"] input, [data-testid="stNumberInput"] input,
+        [data-testid="stTextArea"] textarea, [data-testid="stSelectbox"] div[data-baseweb="select"] {
+          border-radius:9px;
+        }
+        [data-testid="stExpander"] {border-radius:12px; border:1px solid var(--line); background:white;}
+        [data-testid="stProgressBar"] > div > div {background:var(--civic);}
+        [data-testid="stAlert"] {border-radius:11px;}
+        [data-testid="stDataFrame"] {border:1px solid var(--line); border-radius:11px; overflow:hidden;}
+        [data-testid="stRadio"] label {font-weight:600;}
+        [data-testid="stSidebar"] [data-testid="stRadio"] > div {gap:.3rem;}
+        [data-testid="stSidebar"] [data-testid="stRadio"] label {
+          padding:.45rem .55rem; border-radius:8px;
+        }
+        [data-testid="stSidebar"] [data-testid="stRadio"] label:hover {background:var(--civic-soft);}
+        .st-key-urbanslot_apply_button {
+          position:fixed !important; right:22px !important; bottom:22px !important;
+          z-index:999999 !important; width:auto !important;
+          max-width:calc(100vw - 32px) !important;
+        }
+        .st-key-urbanslot_apply_button button {
+          border-radius:999px !important; min-height:47px !important;
+          padding:0 18px !important; font-weight:750 !important; color:white !important;
+          background:var(--civic) !important; border:1px solid rgba(255,255,255,.45) !important;
+          box-shadow:0 7px 22px rgba(15,23,42,.18) !important; white-space:nowrap !important;
+        }
+        .st-key-urbanslot_apply_button button:hover {
+          background:var(--civic-hover) !important; transform:translateY(-2px);
+        }
+        @media (max-width:640px) {
+          .block-container {padding-left:1rem; padding-right:1rem;}
+          .hero {padding:1.2rem; border-radius:14px;}
+          .hero h1 {font-size:1.8rem;}
+          .st-key-urbanslot_apply_button {right:12px !important; bottom:12px !important;}
+          .st-key-urbanslot_apply_button button {min-height:43px !important; padding:0 14px !important;}
+        }
         </style>
         <div class="hero">
           <h1>🅿️ UrbanSlot</h1>
@@ -1123,7 +1195,7 @@ def main() -> None:
         """,
         unsafe_allow_html=True,
     )
-    st.caption("Nagpur city prototype · Built with Streamlit, SQLite and OpenStreetMap")
+    st.caption("NAGPUR CITY PROTOTYPE  ·  COMMUNITY PARKING  ·  AUTHORITY-REVIEWED ZONES")
 
     # A dedicated application page is opened through the small fixed corner link.
     # Query parameters keep this compatible with a simple single-file Streamlit app.
