@@ -26,7 +26,7 @@ DEFAULT_CENTER = (21.1458, 79.0882)
 GEOFENCE_RADIUS_METRES = 150
 
 st.set_page_config(
-    page_title="ParkNagpur",
+    page_title="UrbanSlot | Smart Parking",
     page_icon="🅿️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -123,6 +123,33 @@ def initialise_database() -> None:
                 reward_date TEXT NOT NULL,
                 PRIMARY KEY (person_key, role, reward_date)
             );
+            CREATE TABLE IF NOT EXISTS auto_lanes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lane_name TEXT NOT NULL,
+                address TEXT NOT NULL,
+                lat REAL NOT NULL,
+                lon REAL NOT NULL,
+                length_m REAL NOT NULL,
+                width_m REAL NOT NULL,
+                capacity INTEGER NOT NULL CHECK (capacity > 0),
+                existing_autos INTEGER NOT NULL DEFAULT 0,
+                traffic_level TEXT NOT NULL,
+                suitability TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Pending',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auto_lane_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lane_id INTEGER NOT NULL REFERENCES auto_lanes(id),
+                driver_name TEXT NOT NULL,
+                auto_number TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT,
+                status TEXT NOT NULL DEFAULT 'ACTIVE'
+            );
+            CREATE INDEX IF NOT EXISTS idx_auto_lane_sessions_status
+                ON auto_lane_sessions(lane_id, status);
             """
         )
 
@@ -253,6 +280,222 @@ def end_session(session_id: int) -> None:
     )
 
 
+
+def auto_lane_occupied(lane_id: int) -> int:
+    row = fetch_one(
+        "SELECT COUNT(*) AS total FROM auto_lane_sessions WHERE lane_id = ? AND status = 'ACTIVE'",
+        (lane_id,),
+    )
+    return int(row["total"] if row else 0)
+
+
+def auto_lane_available(lane: sqlite3.Row) -> int:
+    return max(
+        0,
+        int(lane["capacity"]) - int(lane["existing_autos"]) - auto_lane_occupied(int(lane["id"])),
+    )
+
+
+def render_auto_lane_recommendations() -> None:
+    st.markdown("### 🛺 Smart auto-parking recommendations")
+    st.caption(
+        "Find vacant spaces in authority-approved auto stands. Lane capacity and "
+        "availability are demo records, not live sensor data."
+    )
+    auto_lanes = fetch_all(
+        "SELECT * FROM auto_lanes WHERE status = 'Approved' ORDER BY id DESC"
+    )
+    if not auto_lanes:
+        st.info("No approved auto-parking zones are available yet. Check back after an administrator verifies a lane.")
+        return
+
+    current_driver = st.session_state.get("auto_driver_name", "Auto Driver")
+    current_driver = st.text_input(
+        "Auto driver name (demo)", value=current_driver, key="auto_driver_name_input"
+    ).strip()
+    st.session_state["auto_driver_name"] = current_driver
+    auto_number = st.text_input(
+        "Auto registration number (demo)", placeholder="e.g. MH-31-AB-1234",
+        key="auto_registration_number",
+    ).strip().upper()
+
+    active = fetch_all(
+        """SELECT s.id, s.driver_name, s.auto_number, s.start_time, l.lane_name
+           FROM auto_lane_sessions s JOIN auto_lanes l ON l.id = s.lane_id
+           WHERE lower(trim(s.driver_name)) = lower(?) AND s.status = 'ACTIVE'
+           ORDER BY s.id DESC""",
+        (current_driver,),
+    ) if current_driver else []
+
+    if active:
+        st.info(f"Your auto is currently checked in at **{active[0]['lane_name']}**.")
+        if st.button("Release my parking space", key="release_auto_space", type="primary"):
+            run_query(
+                "UPDATE auto_lane_sessions SET status = 'COMPLETED', end_time = ? WHERE id = ? AND status = 'ACTIVE'",
+                (current_timestamp(), int(active[0]["id"])),
+            )
+            st.success("Space released and made available to another driver.")
+            st.rerun()
+
+    available_lanes = []
+    for lane in auto_lanes:
+        free = auto_lane_available(lane)
+        if free > 0:
+            available_lanes.append((lane, free, distance_in_kilometres(
+                DEFAULT_CENTER[0], DEFAULT_CENTER[1], lane["lat"], lane["lon"]
+            )))
+    available_lanes.sort(key=lambda item: (-item[1], item[2]))
+
+    for lane, free, _distance in available_lanes:
+        with st.container(border=True):
+            col_a, col_b = st.columns([3, 1])
+            with col_a:
+                st.markdown(f"**🛺 {lane['lane_name']}**")
+                st.caption(lane["address"])
+                st.caption(
+                    f"{lane['traffic_level']} traffic · {lane['length_m']:.0f} m × "
+                    f"{lane['width_m']:.1f} m · Existing autos: {lane['existing_autos']}"
+                )
+            with col_b:
+                st.metric("Spaces free", f"{free}/{lane['capacity']}")
+            if not active and current_driver and auto_number:
+                if st.button("Park here", key=f"auto_park_{lane['id']}"):
+                    result_message = ""
+                    parked = False
+                    with get_connection() as connection:
+                        connection.execute("BEGIN IMMEDIATE")
+                        already = connection.execute(
+                            "SELECT 1 FROM auto_lane_sessions WHERE lower(trim(driver_name)) = lower(?) AND status = 'ACTIVE'",
+                            (current_driver,),
+                        ).fetchone()
+                        latest_lane = connection.execute(
+                            "SELECT * FROM auto_lanes WHERE id = ? AND status = 'Approved'",
+                            (int(lane["id"]),),
+                        ).fetchone()
+                        occupied = connection.execute(
+                            "SELECT COUNT(*) FROM auto_lane_sessions WHERE lane_id = ? AND status = 'ACTIVE'",
+                            (int(lane["id"]),),
+                        ).fetchone()[0]
+                        if already:
+                            result_message = "This driver name already has an active auto-parking session."
+                        elif latest_lane is None or int(latest_lane["existing_autos"]) + int(occupied) >= int(latest_lane["capacity"]):
+                            result_message = "This lane has just become full. Please choose another."
+                        else:
+                            connection.execute(
+                                """INSERT INTO auto_lane_sessions
+                                   (lane_id, driver_name, auto_number, start_time, status)
+                                   VALUES (?, ?, ?, ?, 'ACTIVE')""",
+                                (int(lane["id"]), current_driver, auto_number, current_timestamp()),
+                            )
+                            parked = True
+                    if parked:
+                        st.success("Demo check-in successful. Your space is now marked occupied.")
+                        st.rerun()
+                    else:
+                        st.error(result_message)
+    if not available_lanes:
+        st.warning("All approved auto-parking zones are currently full.")
+
+    st.caption("Fair sharing: available spaces are visible to all drivers. Time limits or priority rules should only be enabled under an approved municipal policy.")
+
+
+def render_auto_lane_admin() -> None:
+    st.markdown("### 🛺 Smart Auto-Parking Zone Allocation")
+    st.write(
+        "Record a lane for assessment. A suitability suggestion is only a screening aid; "
+        "the lane remains unavailable to drivers until the relevant authority approves it."
+    )
+    with st.form("auto_lane_assessment", clear_on_submit=True):
+        lane_name = st.text_input("Lane / location name", placeholder="Example: Side lane near Sitabuldi")
+        address = st.text_input("Address / landmark", value="Sitabuldi, Nagpur")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            length_m = st.number_input("Usable length (metres)", min_value=1.0, max_value=1000.0, value=45.0)
+        with c2:
+            width_m = st.number_input("Usable width (metres)", min_value=1.0, max_value=100.0, value=6.0)
+        with c3:
+            existing_autos = st.number_input("Autos already using lane", min_value=0, max_value=500, value=0)
+        c4, c5 = st.columns(2)
+        with c4:
+            traffic = st.selectbox("Traffic level", ["Low", "Medium", "High"])
+        with c5:
+            capacity = st.number_input("Proposed total capacity", min_value=1, max_value=100, value=12)
+        lat, lon = st.columns(2)
+        with lat:
+            lane_lat = st.number_input("Latitude", value=21.1458, format="%.6f")
+        with lon:
+            lane_lon = st.number_input("Longitude", value=79.0882, format="%.6f")
+        notes = st.text_area("Access, pedestrian safety, obstruction or other observations")
+        submitted = st.form_submit_button("Assess and submit lane for verification", type="primary")
+
+    if submitted:
+        if not lane_name.strip() or not address.strip():
+            st.error("Enter a lane name and address.")
+        elif existing_autos > capacity:
+            st.error("Existing auto count cannot exceed the proposed capacity.")
+        else:
+            # Deliberately conservative screening rule; authority review is mandatory.
+            physically_plausible = length_m >= capacity * 3.0 and width_m >= 3.0
+            if traffic == "High" or not physically_plausible:
+                suggestion = "Potentially unsuitable / needs redesign"
+            elif traffic == "Medium":
+                suggestion = "Needs detailed traffic and safety review"
+            else:
+                suggestion = "Potentially suitable — authority review required"
+            run_query(
+                """INSERT INTO auto_lanes
+                   (lane_name, address, lat, lon, length_m, width_m, capacity,
+                    existing_autos, traffic_level, suitability, notes, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)""",
+                (lane_name.strip(), address.strip(), lane_lat, lane_lon, float(length_m),
+                 float(width_m), int(capacity), int(existing_autos), traffic, suggestion,
+                 notes.strip(), current_timestamp()),
+            )
+            st.success(f"Submitted for verification. Initial screening: {suggestion}. No public parking permission is created.")
+            st.rerun()
+
+    pending = fetch_all("SELECT * FROM auto_lanes WHERE status = 'Pending' ORDER BY id DESC")
+    st.markdown("#### Lanes awaiting authority verification")
+    if not pending:
+        st.caption("No lanes are awaiting review.")
+    for lane in pending:
+        with st.container(border=True):
+            st.markdown(f"**{lane['lane_name']}** · {lane['address']}")
+            st.write(
+                f"Dimensions: {lane['length_m']} m × {lane['width_m']} m · "
+                f"Proposed capacity: {lane['capacity']} · Existing autos: {lane['existing_autos']}"
+            )
+            st.write(f"Traffic: {lane['traffic_level']} · Screening: **{lane['suitability']}**")
+            if lane["notes"]:
+                st.caption(lane["notes"])
+            a, b = st.columns(2)
+            with a:
+                if st.button("Approve as auto-parking zone", key=f"approve_lane_{lane['id']}", type="primary"):
+                    run_query("UPDATE auto_lanes SET status = 'Approved' WHERE id = ?", (int(lane["id"]),))
+                    st.success("Lane approved and made visible to auto drivers.")
+                    st.rerun()
+            with b:
+                if st.button("Reject / do not publish", key=f"reject_lane_{lane['id']}"):
+                    run_query("UPDATE auto_lanes SET status = 'Rejected' WHERE id = ?", (int(lane["id"]),))
+                    st.warning("Lane marked as rejected.")
+                    st.rerun()
+
+    all_lanes = fetch_all("SELECT * FROM auto_lanes ORDER BY id DESC")
+    if all_lanes:
+        st.markdown("#### Auto-parking zone occupancy")
+        rows = []
+        for lane in all_lanes:
+            occupied = int(lane["existing_autos"]) + auto_lane_occupied(int(lane["id"]))
+            rows.append({
+                "Lane": lane["lane_name"], "Traffic": lane["traffic_level"],
+                "Capacity": lane["capacity"], "Existing autos": lane["existing_autos"],
+                "Checked-in autos": auto_lane_occupied(int(lane["id"])),
+                "Available": max(0, int(lane["capacity"]) - occupied),
+                "Status": lane["status"], "Screening": lane["suitability"],
+            })
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
 # ---------------------------------------------------------------------------
 # User interface helpers
 # ---------------------------------------------------------------------------
@@ -295,6 +538,23 @@ def build_parking_map(
                 f"Type: {html.escape(str(space['host_type']))}"
             ),
             icon=folium.Icon(color=marker_colour, icon="parking", prefix="fa"),
+        ).add_to(parking_map)
+
+    # Show only authority-approved auto-parking zones to public map users.
+    approved_auto_lanes = fetch_all(
+        "SELECT * FROM auto_lanes WHERE status = 'Approved' ORDER BY id"
+    )
+    for lane in approved_auto_lanes:
+        free = auto_lane_available(lane)
+        folium.Marker(
+            [lane["lat"], lane["lon"]],
+            tooltip=f"Auto zone: {html.escape(str(lane['lane_name']))} · {free} free",
+            popup=(
+                f"<b>{html.escape(str(lane['lane_name']))}</b><br>"
+                f"{html.escape(str(lane['address']))}<br>"
+                f"Auto spaces available: {free}/{lane['capacity']}"
+            ),
+            icon=folium.Icon(color="purple" if free else "red", icon="taxi", prefix="fa"),
         ).add_to(parking_map)
     return parking_map
 
@@ -531,6 +791,9 @@ def render_admin_page() -> None:
         "logging before a real municipal deployment."
     )
 
+    render_auto_lane_admin()
+    st.divider()
+
     pending_listings = fetch_all(
         "SELECT * FROM spaces WHERE approved = 0 AND active = 1 ORDER BY id"
     )
@@ -669,14 +932,42 @@ def render_admin_login() -> bool:
 def main() -> None:
     initialise_database()
 
-    st.title("🅿️ ParkNagpur")
-    st.subheader("Park smart. Park free. Earn rewards. Reduce congestion.")
-    st.caption(
-        "A community parking prototype using OpenStreetMap, Streamlit and SQLite."
+    st.markdown(
+        """
+        <style>
+        .stApp {background: linear-gradient(180deg, #f4f8ff 0%, #f8fafc 42%, #ffffff 100%);}
+        [data-testid="stHeader"] {background: rgba(255,255,255,0.72);}
+        [data-testid="stSidebar"] {background: linear-gradient(180deg,#10233f,#183d5d); }
+        [data-testid="stSidebar"] * {color: #f4f8ff !important;}
+        .hero {
+          padding: 1.5rem 1.7rem; border-radius: 22px; color: white;
+          background: linear-gradient(120deg,#10233f 0%,#176b87 55%,#21a179 100%);
+          box-shadow: 0 12px 32px rgba(16,35,63,.16); margin-bottom: 1.1rem;
+        }
+        .hero h1 {font-size:2.45rem; margin:0; color:white;}
+        .hero p {font-size:1.02rem; margin:.45rem 0 0; color:#e4f4f7;}
+        div[data-testid="stMetric"] {
+          background:white; padding:14px 16px; border:1px solid #e5edf5;
+          border-radius:16px; box-shadow:0 4px 14px rgba(20,45,75,.05);
+        }
+        div.stButton > button[kind="primary"], div.stFormSubmitButton > button {
+          border-radius:12px; font-weight:650; min-height:2.7rem;
+        }
+        div[data-testid="stExpander"] {border-radius:14px; border:1px solid #e5edf5;}
+        h2, h3 {color:#153653;}
+        </style>
+        <div class="hero">
+          <h1>🅿️ UrbanSlot</h1>
+          <p>Smart Parking, Shared Spaces, Better Cities.</p>
+          <p>Discover available parking, share unused spaces and organise auto-parking zones.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
+    st.caption("Nagpur city prototype · Built with Streamlit, SQLite and OpenStreetMap")
 
     with st.sidebar:
-        st.header("Choose your role")
+        st.header("🚦 UrbanSlot menu")
         selected_role = st.radio(
             "I am a", ["Driver", "Parking Host", "NMC Admin"],
             label_visibility="collapsed",
@@ -686,6 +977,8 @@ def main() -> None:
 
     if selected_role == "Driver":
         render_driver_page()
+        st.divider()
+        render_auto_lane_recommendations()
     elif selected_role == "Parking Host":
         render_host_page()
     else:
