@@ -15,7 +15,6 @@ import folium
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
-from streamlit_geolocation import streamlit_geolocation
 
 
 # ---------------------------------------------------------------------------
@@ -24,7 +23,6 @@ from streamlit_geolocation import streamlit_geolocation
 APP_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = APP_DIR / "parknagpur.db"
 DEFAULT_CENTER = (21.1458, 79.0882)
-GEOFENCE_RADIUS_METRES = 150
 
 st.set_page_config(
     page_title="UrbanSlot | Smart Parking",
@@ -343,14 +341,18 @@ def consecutive_observation_streak(application_id: int) -> int:
 
 
 def render_public_auto_lane_application() -> None:
-    gps_location = streamlit_geolocation()
-    st.markdown("### 📍 Suggest a lane for an auto-parking zone")
-    st.write("Any resident, auto driver or local business can suggest a lane. The location is recorded with GPS permission, followed by a minimum 7-day observation streak before NMC review.")
+    st.markdown("### 🛺 Suggest a lane for an auto-parking zone")
+    st.write(
+        "Any resident, auto driver or local business can suggest a lane. "
+        "The applicant records the lane details manually and completes a "
+        "7-consecutive-day observation streak before NMC review. No GPS or AI is used."
+    )
     with st.expander("How the 7-day process works", expanded=True):
-        st.markdown("""1. Submit the lane details and allow location access.
-2. Record one GPS observation on each of **7 consecutive calendar days**.
-3. After day 7, the application becomes ready for NMC review.
-4. NMC checks traffic, usable road dimensions, access and safety before deciding.""")
+        st.markdown("""1. Submit the lane details, address and approximate map coordinates manually.
+2. Confirm one observation on each of **7 consecutive calendar days**.
+3. If a day is missed, the streak restarts from the next recorded day.
+4. After day 7, the application becomes ready for NMC review.
+5. NMC physically verifies traffic, usable road dimensions, access and safety before deciding.""")
 
     with st.form("public_auto_lane_application", clear_on_submit=True):
         st.markdown("**Applicant details**")
@@ -362,6 +364,12 @@ def render_public_auto_lane_application() -> None:
         st.markdown("**Suggested lane details**")
         lane_name = st.text_input("Lane name / nearby landmark", placeholder="Side lane near Sitabuldi")
         address = st.text_input("Full location / address", placeholder="Area, landmark, Nagpur")
+        st.caption("No device location is accessed. Enter approximate map coordinates manually if known; otherwise use the default Nagpur map position and provide a clear address/landmark.")
+        c1, c2 = st.columns(2)
+        with c1:
+            lat = st.number_input("Approx. latitude (manual)", value=21.1458, min_value=-90.0, max_value=90.0, format="%.6f")
+        with c2:
+            lon = st.number_input("Approx. longitude (manual)", value=79.0882, min_value=-180.0, max_value=180.0, format="%.6f")
         d1, d2, d3 = st.columns(3)
         with d1:
             length = st.number_input("Approx. usable length (m)", min_value=1.0, max_value=2000.0, value=40.0)
@@ -381,43 +389,21 @@ def render_public_auto_lane_application() -> None:
         if not applicant.strip() or not contact.strip() or not lane_name.strip() or not address.strip():
             st.error("Please complete your name, contact, lane name and address.")
         else:
-            st.session_state["pending_auto_lane_application"] = {
-                "applicant": applicant.strip(), "contact": contact.strip(),
-                "lane_name": lane_name.strip(), "address": address.strip(),
-                "length": float(length), "width": float(width),
-                "capacity": int(capacity), "existing": int(existing),
-                "traffic": traffic, "notes": notes.strip(),
-            }
-            st.info("Details saved temporarily. Capture the lane's GPS location below to submit the application.")
-
-    draft = st.session_state.get("pending_auto_lane_application")
-    if draft:
-        st.markdown("#### Capture lane GPS location")
-        st.caption("Your browser will ask permission to share location. GPS availability depends on device settings and HTTPS; you can retry if permission is denied.")
-        location = gps_location
-        if location and location.get("latitude") is not None and location.get("longitude") is not None:
-            lat, lon = float(location["latitude"]), float(location["longitude"])
-            accuracy = location.get("accuracy")
-            st.success(f"GPS captured: {lat:.6f}, {lon:.6f}" + (f" · accuracy ±{float(accuracy):.0f} m" if accuracy else ""))
-            if st.button("Submit GPS-tagged lane application", type="primary", key="submit_gps_lane_application"):
-                app_id = run_query(
-                    """INSERT INTO auto_lane_applications
-                    (applicant_name, contact, lane_name, address, lat, lon, length_m, width_m,
-                     proposed_capacity, existing_autos, traffic_level, notes, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Observation in progress', ?)""",
-                    (draft["applicant"], draft["contact"], draft["lane_name"], draft["address"],
-                     lat, lon, draft["length"], draft["width"], draft["capacity"], draft["existing"],
-                     draft["traffic"], draft["notes"], current_timestamp()),
-                )
-                run_query(
-                    "INSERT OR IGNORE INTO auto_lane_observations (application_id, observation_date, lat, lon, accuracy_m, note) VALUES (?, ?, ?, ?, ?, ?)",
-                    (app_id, date.today().isoformat(), lat, lon, float(accuracy) if accuracy else None, "Initial application GPS capture"),
-                )
-                st.session_state.pop("pending_auto_lane_application", None)
-                st.success("Application created. Day 1 of the observation streak is recorded.")
-                st.rerun()
-        else:
-            st.warning("GPS coordinates are not available yet. Allow location access in your browser and try again.")
+            app_id = run_query(
+                """INSERT INTO auto_lane_applications
+                (applicant_name, contact, lane_name, address, lat, lon, length_m, width_m,
+                 proposed_capacity, existing_autos, traffic_level, notes, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Observation in progress', ?)""",
+                (applicant.strip(), contact.strip(), lane_name.strip(), address.strip(),
+                 float(lat), float(lon), float(length), float(width), int(capacity), int(existing),
+                 traffic, notes.strip(), current_timestamp()),
+            )
+            run_query(
+                "INSERT OR IGNORE INTO auto_lane_observations (application_id, observation_date, lat, lon, accuracy_m, note) VALUES (?, ?, ?, ?, NULL, ?)",
+                (app_id, date.today().isoformat(), float(lat), float(lon), "Applicant's initial manual observation"),
+            )
+            st.success("Application created. Day 1 of the manual observation streak is recorded.")
+            st.rerun()
 
     applications = fetch_all("SELECT * FROM auto_lane_applications ORDER BY id DESC")
     if applications:
@@ -429,25 +415,16 @@ def render_public_auto_lane_application() -> None:
                 application = fetch_one("SELECT * FROM auto_lane_applications WHERE id = ?", (int(application["id"]),))
             with st.container(border=True):
                 st.markdown(f"**{application['lane_name']}** · {application['address']}")
-                st.caption(f"Application #{application['id']} · {application['status']} · GPS {application['lat']:.5f}, {application['lon']:.5f}")
+                st.caption(f"Application #{application['id']} · {application['status']} · Manually entered map point: {application['lat']:.5f}, {application['lon']:.5f}")
                 st.progress(min(streak / 7, 1.0), text=f"{streak}/7 consecutive observation days")
                 if streak < 7 and application["status"] == "Observation in progress":
-                    st.caption("Return on the next calendar day and record another GPS observation. One observation per day is allowed.")
-                    if st.button("Record today's GPS observation", key=f"observe_lane_{application['id']}"):
-                        gps = gps_location
-                        if gps and gps.get("latitude") is not None and gps.get("longitude") is not None:
-                            gps_lat, gps_lon = float(gps["latitude"]), float(gps["longitude"])
-                            distance_m = distance_in_kilometres(float(application["lat"]), float(application["lon"]), gps_lat, gps_lon) * 1000
-                            if distance_m > GEOFENCE_RADIUS_METRES:
-                                st.error(f"You must be within {GEOFENCE_RADIUS_METRES} m of the lane to record today's observation. Current distance: {distance_m:.0f} m.")
-                            else:
-                                run_query(
-                                    "INSERT OR IGNORE INTO auto_lane_observations (application_id, observation_date, lat, lon, accuracy_m, note) VALUES (?, ?, ?, ?, ?, ?)",
-                                    (int(application["id"]), date.today().isoformat(), gps_lat, gps_lon, float(gps["accuracy"]) if gps.get("accuracy") else None, "Daily GPS observation"),
-                                )
-                                st.rerun()
-                        else:
-                            st.error("GPS location unavailable. Allow location permission and retry.")
+                    st.caption("Confirm that you have checked this lane today. Only one confirmation per calendar day is accepted.")
+                    if st.button("Confirm today's manual observation", key=f"observe_lane_{application['id']}"):
+                        run_query(
+                            "INSERT OR IGNORE INTO auto_lane_observations (application_id, observation_date, lat, lon, accuracy_m, note) VALUES (?, ?, ?, ?, NULL, ?)",
+                            (int(application["id"]), date.today().isoformat(), float(application["lat"]), float(application["lon"]), "Applicant-confirmed manual observation"),
+                        )
+                        st.rerun()
                 elif streak >= 7:
                     st.success("7-day streak complete. This application is ready for NMC review.")
 
@@ -645,9 +622,9 @@ def render_auto_lane_admin() -> None:
         with st.container(border=True):
             st.markdown(f"**{application['lane_name']}** · {application['address']}")
             st.caption(f"Applicant: {application['applicant_name']} · Contact: {application['contact']}")
-            st.write(f"GPS: {application['lat']:.6f}, {application['lon']:.6f} · Dimensions: {application['length_m']} m × {application['width_m']} m")
+            st.write(f"Manually entered map point: {application['lat']:.6f}, {application['lon']:.6f} · Dimensions: {application['length_m']} m × {application['width_m']} m")
             st.write(f"Suggested capacity: {application['proposed_capacity']} · Existing autos: {application['existing_autos']} · Traffic: {application['traffic_level']}")
-            st.progress(min(streak / 7, 1.0), text=f"{streak}/7 consecutive GPS observation days")
+            st.progress(min(streak / 7, 1.0), text=f"{streak}/7 consecutive manual observation days")
             if application["notes"]:
                 st.caption(application["notes"])
             if streak >= 7 and application["status"] == "Observation in progress":
@@ -771,10 +748,10 @@ def render_driver_page() -> None:
     with right_column:
         st.metric("Your reward points", points_balance(driver_name) if driver_name else 0)
         st.info(
-            "This demo uses coordinates entered below. It does not access live or background phone GPS."
+            "No GPS is used. Enter approximate coordinates manually for map display and distance sorting only."
         )
 
-    with st.expander("Set your current location", expanded=True):
+    with st.expander("Enter an approximate map location manually", expanded=True):
         latitude_column, longitude_column = st.columns(2)
         with latitude_column:
             user_latitude = st.number_input(
@@ -837,19 +814,7 @@ def render_driver_page() -> None:
                 st.success("Session ended. The demo availability count has been updated.")
                 st.rerun()
         elif st.button("Confirm parking (demo verification)", type="primary"):
-            distance_metres = distance_in_kilometres(
-                user_latitude,
-                user_longitude,
-                selected_space["lat"],
-                selected_space["lon"],
-            ) * 1000
-
-            if distance_metres > GEOFENCE_RADIUS_METRES:
-                st.error(
-                    f"The entered point is {distance_metres:.0f} m away. "
-                    f"For this demo, it must be within {GEOFENCE_RADIUS_METRES} m."
-                )
-            elif available_capacity(selected_space) <= 0:
+            if available_capacity(selected_space) <= 0:
                 st.error("This listing has just become full. Please choose another.")
             else:
                 created, host_name = create_parking_session(
@@ -1188,8 +1153,7 @@ def main() -> None:
 
     st.divider()
     st.caption(
-        "Prototype limitation: GPS is captured only when the user actively grants browser location permission; "
-        "daily observations are user-submitted and are not tamper-proof. The app does not confirm that a vehicle physically occupies a bay, grant legal parking "
+        "Prototype limitation: lane locations and daily observations are entered or confirmed manually and are not independently verified. The app does not confirm that a vehicle physically occupies a bay, grant legal parking "
         "permission, or provide challan/property-tax discounts. These require "
         "device integration, physical verification and formal municipal approval."
     )
