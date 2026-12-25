@@ -1140,27 +1140,49 @@ def main() -> None:
         st.caption("After completing seven consecutive daily confirmations, the application becomes ready for NMC review. NMC makes the final decision after physical verification.")
         return
 
-    # Small floating corner shortcut; the form itself lives on its own page.
+    # Functional floating shortcut. A native Streamlit button is used instead
+    # of an HTML anchor so navigation works reliably on Streamlit Community Cloud.
     st.markdown(
         """<style>
-        .urbanslot-float-apply {
-          position: fixed; right: 22px; bottom: 24px; z-index: 99999;
-          display: inline-flex; align-items: center; gap: 8px;
-          padding: 11px 16px; border-radius: 999px;
-          color: #fff !important; text-decoration: none !important;
-          font-weight: 700; font-size: 13px;
-          background: linear-gradient(120deg,#176b87,#21a179);
-          box-shadow: 0 7px 22px rgba(16,35,63,.25);
-          border: 1px solid rgba(255,255,255,.35);
+        .st-key-urbanslot_apply_button {
+          position: fixed !important;
+          right: 22px !important;
+          bottom: 22px !important;
+          z-index: 999999 !important;
+          width: auto !important;
+          max-width: calc(100vw - 32px) !important;
         }
-        .urbanslot-float-apply:hover {transform: translateY(-2px); filter: brightness(1.06);}
+        .st-key-urbanslot_apply_button button {
+          border-radius: 999px !important;
+          min-height: 48px !important;
+          padding: 0 19px !important;
+          font-weight: 750 !important;
+          color: white !important;
+          background: linear-gradient(120deg,#176b87,#21a179) !important;
+          border: 1px solid rgba(255,255,255,.45) !important;
+          box-shadow: 0 7px 22px rgba(16,35,63,.28) !important;
+          white-space: nowrap !important;
+        }
+        .st-key-urbanslot_apply_button button:hover {
+          filter: brightness(1.08);
+          transform: translateY(-2px);
+        }
         @media (max-width: 640px) {
-          .urbanslot-float-apply {right: 12px; bottom: 14px; padding: 10px 13px;}
+          .st-key-urbanslot_apply_button {
+            right: 12px !important;
+            bottom: 12px !important;
+          }
+          .st-key-urbanslot_apply_button button {
+            min-height: 44px !important;
+            padding: 0 14px !important;
+          }
         }
-        </style>
-        <a class="urbanslot-float-apply" href="?page=apply" target="_self" aria-label="Apply for an auto-parking lane">＋ Apply for Auto Parking</a>""",
+        </style>""",
         unsafe_allow_html=True,
     )
+    if st.button("＋ Apply for Auto Parking", key="urbanslot_apply_button", type="primary"):
+        st.query_params["page"] = "apply"
+        st.rerun()
 
     with st.sidebar:
         st.header("🚦 UrbanSlot menu")
